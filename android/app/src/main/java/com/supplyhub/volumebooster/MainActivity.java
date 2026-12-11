@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -78,7 +79,6 @@ public class MainActivity extends Activity {
         CrashLog.install(this);
         night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         bg = night ? 0xFF17171A : 0xFFE8E6E1;
-        try { drawEdgeToEdge(); } catch (Throwable t) { Log.w(TAG, "edge to edge", t); }
 
         root = new FrameLayout(this);
         root.setBackgroundColor(bg);
@@ -93,6 +93,9 @@ public class MainActivity extends Activity {
             return in;
         });
         setContentView(root);
+        // Only after setContentView: before it the window has no decor view, and asking it for its
+        // insets controller crashed version 1.0 on launch on Android 11 and newer.
+        try { drawEdgeToEdge(); } catch (Throwable t) { Log.w(TAG, "edge to edge", t); }
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         // Last time the app closed on its own: say why, instead of closing again.
@@ -125,6 +128,8 @@ public class MainActivity extends Activity {
                             + "or from the Play Store, then open Volume Booster again.", details);
             return;
         }
+        // Lets a computer inspect the page over USB, in debug builds only.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web.setBackgroundColor(bg);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -258,6 +263,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void drawEdgeToEdge() {
         Window w = getWindow();
+        w.getDecorView();   // makes sure the decor view exists
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 30) {

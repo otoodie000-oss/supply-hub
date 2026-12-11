@@ -528,15 +528,21 @@ $('fileBtn').addEventListener('pointerdown', () => haptic.fire('tap'));
 
 /* ---------- Meters ---------- */
 const buf = new Float32Array(2048);
-let peakHold = 0, holdT = 0, clipT = 0;
+let peakHold = 0, holdT = 0, clipT = 0, idleDrawn = false;
 const dbPos = d => Math.max(0, Math.min(1, (d + 48) / 48));   // -48 dBFS .. 0 dBFS
 function meter(){
-  requestAnimationFrame(meter);
   if (!ctx || !current || ctx.state !== 'running') {
-    $('outBar').firstElementChild.style.width = '0'; $('outTxt').textContent = '—';
-    $('grBar').firstElementChild.style.width = '0'; $('grTxt').textContent = '0.0 dB'; $('clip').classList.remove('on');
+    // Nothing playing: clear the meters once, then check back a few times a second instead of every frame.
+    if (!idleDrawn) {
+      $('outBar').firstElementChild.style.width = '0'; $('outTxt').textContent = '—';
+      $('grBar').firstElementChild.style.width = '0'; $('grTxt').textContent = '0.0 dB'; $('clip').classList.remove('on');
+      idleDrawn = true;
+    }
+    setTimeout(() => requestAnimationFrame(meter), 200);
     return;
   }
+  idleDrawn = false;
+  requestAnimationFrame(meter);
   N.an.getFloatTimeDomainData(buf);
   let pk = 0, sq = 0;
   for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; sq += buf[i] * buf[i]; }
