@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -12,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -20,28 +23,46 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
 
 /** Hosts the fader page and gives it a bridge (window.Native) to the system-wide boost, haptics and volume. */
 public class MainActivity extends Activity {
+    private static final String TAG = "VolumeBooster";
     private static final int FILE_REQ = 7, NOTIF_REQ = 8;
     private static volatile WeakReference<MainActivity> live = new WeakReference<>(null);
 
+    private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> fileCb;
+    private boolean listening;
+    private int rendererDeaths;
+    private boolean night;
+    private int bg;
 
     private final BroadcastReceiver volumeRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { sync(); }
@@ -54,17 +75,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Booster.init(this);
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        int bg = night ? 0xFF17171A : 0xFFE8E6E1;
-        drawEdgeToEdge(night);
+        CrashLog.install(this);
+        night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        bg = night ? 0xFF17171A : 0xFFE8E6E1;
+        try { drawEdgeToEdge(); } catch (Throwable t) { Log.w(TAG, "edge to edge", t); }
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(bg);
-        web = new WebView(this);
-        web.setBackgroundColor(bg);
-        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets s = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -77,6 +94,39 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+
+        // Last time the app closed on its own: say why, instead of closing again.
+        String crash = CrashLog.read(this);
+        if (crash != null) {
+            showProblem("Volume Booster closed unexpectedly last time",
+                    "Tap Copy and send this to whoever gave you the app, then Try again.", crash);
+            return;
+        }
+        try {
+            Booster.init(this);
+        } catch (Throwable t) {
+            Log.e(TAG, "booster init", t);   // the fader still works; only other apps' sessions are not followed
+        }
+        openPage();
+    }
+
+    /** Builds the WebView and loads the fader. Falls back to a plain message if the phone's WebView is missing. */
+    private void openPage() {
+        root.removeAllViews();
+        try {
+            web = new WebView(this);
+        } catch (Throwable t) {
+            web = null;
+            CrashLog.save(this, "Could not start Android System WebView", t);
+            String details = CrashLog.read(this);
+            CrashLog.clear(this);
+            showProblem("Android System WebView is not available",
+                    "Volume Booster draws its screen with Android System WebView. Turn it on or update it in Settings > Apps, "
+                            + "or from the Play Store, then open Volume Booster again.", details);
+            return;
+        }
+        web.setBackgroundColor(bg);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -96,6 +146,13 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                    Log.e(TAG, "page: " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                return false;
+            }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -105,12 +162,101 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException ignored) {}
                 return true;
             }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                showProblem("The fader page did not load", "Close Volume Booster and open it again.",
+                        err.getErrorCode() + " " + err.getDescription() + "\n" + CrashLog.device(MainActivity.this));
+            }
+
+            // Without this, Android closes the whole app when the page's renderer dies (low memory, a WebView update...).
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.e(TAG, "renderer gone, crashed=" + detail.didCrash());
+                if (view == web) {
+                    root.removeView(web);
+                    web.destroy();
+                    web = null;
+                }
+                if (++rendererDeaths <= 2) openPage();
+                else showProblem("The fader page keeps stopping",
+                        "Update Android System WebView from the Play Store, then open Volume Booster again.",
+                        "Renderer " + (detail.didCrash() ? "crashed" : "was stopped by Android") + " " + rendererDeaths
+                                + " times\n" + CrashLog.device(MainActivity.this));
+                return true;
+            }
         });
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    /** A plain native screen for when the page can't run. */
+    private void showProblem(String title, String body, String details) {
+        if (web != null) {
+            root.removeView(web);
+            web.destroy();
+            web = null;
+        }
+        root.removeAllViews();
+        int ink = night ? 0xFFF1EFEA : 0xFF151515, muted = night ? 0xFFA5A29B : 0xFF5B5954;
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        col.setPadding(pad, pad, pad, pad);
+
+        TextView h = new TextView(this);
+        h.setText(title);
+        h.setTextColor(ink);
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(h);
+
+        TextView p = new TextView(this);
+        p.setText(body);
+        p.setTextColor(muted);
+        p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        p.setPadding(0, dp(8), 0, dp(14));
+        col.addView(p);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button copy = new Button(this);
+        copy.setText(R.string.copy);
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Volume Booster error", details));
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        });
+        Button retry = new Button(this);
+        retry.setText(R.string.try_again);
+        retry.setOnClickListener(v -> {
+            CrashLog.clear(this);
+            rendererDeaths = 0;
+            try { Booster.init(this); } catch (Throwable t) { Log.e(TAG, "booster init", t); }
+            openPage();
+        });
+        row.addView(copy);
+        row.addView(retry);
+        col.addView(row);
+
+        TextView d = new TextView(this);
+        d.setText(details == null ? "" : details);
+        d.setTextColor(ink);
+        d.setTextIsSelectable(true);
+        d.setTypeface(Typeface.MONOSPACE);
+        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        d.setPadding(0, dp(14), 0, 0);
+        col.addView(d);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(col);
+        root.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP));
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
     @SuppressWarnings("deprecation")
-    private void drawEdgeToEdge(boolean night) {
+    private void drawEdgeToEdge() {
         Window w = getWindow();
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(Color.TRANSPARENT);
@@ -130,24 +276,40 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         live = new WeakReference<>(this);
-        IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeRx, f, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(volumeRx, f);
-        getSystemService(AudioManager.class).registerAudioDeviceCallback(deviceCb, new Handler(Looper.getMainLooper()));
+        try {
+            IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeRx, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(volumeRx, f);
+            AudioManager am = getSystemService(AudioManager.class);
+            if (am != null) am.registerAudioDeviceCallback(deviceCb, new Handler(Looper.getMainLooper()));
+            listening = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "volume listeners", t);   // the page just won't follow the volume keys live
+        }
         sync();
     }
 
     @Override
     protected void onPause() {
         live.clear();
-        unregisterReceiver(volumeRx);
-        getSystemService(AudioManager.class).unregisterAudioDeviceCallback(deviceCb);
+        if (listening) {
+            listening = false;
+            try { unregisterReceiver(volumeRx); } catch (Throwable ignored) {}
+            try {
+                AudioManager am = getSystemService(AudioManager.class);
+                if (am != null) am.unregisterAudioDeviceCallback(deviceCb);
+            } catch (Throwable ignored) {}
+        }
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        if (web != null) web.destroy();
+        if (web != null) {
+            root.removeView(web);
+            web.destroy();
+            web = null;
+        }
         super.onDestroy();
     }
 
@@ -162,7 +324,9 @@ public class MainActivity extends Activity {
 
     /** Ask the page to re-read the boost, volume and headphone state. */
     void sync() {
-        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.vbSync&&vbSync()", null); });
+        runOnUiThread(() -> {
+            if (web != null && !isDestroyed()) web.evaluateJavascript("window.vbSync&&vbSync()", null);
+        });
     }
 
     static void syncLive() {
@@ -180,16 +344,29 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIF_REQ));
     }
 
-    /** Called from the page's JavaScript as window.Native. */
+    /**
+     * Called from the page's JavaScript as window.Native, on WebView's own thread. Each call is guarded:
+     * a phone that refuses one audio feature must never take the whole app down.
+     */
     final class Bridge {
         @JavascriptInterface public String setBoost(int level) {
-            Booster.setLevel(MainActivity.this, level);
-            return Booster.state(MainActivity.this);
+            try { Booster.setLevel(MainActivity.this, level); } catch (Throwable t) { Log.e(TAG, "setBoost", t); }
+            return state();
         }
-        @JavascriptInterface public String state() { return Booster.state(MainActivity.this); }
-        @JavascriptInterface public void settled() { if (Booster.level() > Booster.MIN) askForNotifications(); }
-        @JavascriptInterface public void haptic(String kind) { Haptics.play(MainActivity.this, kind); }
-        @JavascriptInterface public void setSpeaker(boolean on) { Booster.setSpeaker(on); }
-        @JavascriptInterface public void maxVolume() { Booster.maxVolume(MainActivity.this); }
+        @JavascriptInterface public String state() {
+            try { return Booster.state(MainActivity.this); } catch (Throwable t) { Log.e(TAG, "state", t); return "{}"; }
+        }
+        @JavascriptInterface public void settled() {
+            try { if (Booster.level() > Booster.MIN) askForNotifications(); } catch (Throwable t) { Log.e(TAG, "settled", t); }
+        }
+        @JavascriptInterface public void haptic(String kind) {
+            try { Haptics.play(MainActivity.this, kind == null ? "" : kind); } catch (Throwable t) { Log.w(TAG, "haptic", t); }
+        }
+        @JavascriptInterface public void setSpeaker(boolean on) {
+            try { Booster.setSpeaker(on); } catch (Throwable t) { Log.e(TAG, "setSpeaker", t); }
+        }
+        @JavascriptInterface public void maxVolume() {
+            try { Booster.maxVolume(MainActivity.this); } catch (Throwable t) { Log.e(TAG, "maxVolume", t); }
+        }
     }
 }

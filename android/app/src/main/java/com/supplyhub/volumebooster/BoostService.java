@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
 
 /** Keeps the app alive while boosting, so the effect keeps working when you switch to another app. */
 public class BoostService extends Service {
@@ -26,7 +27,12 @@ public class BoostService extends Service {
     @SuppressLint("StaticFieldLeak") // application context only
     private static Context appCtx;
     private static final Runnable refresh = () -> {
-        if (running && appCtx != null) appCtx.getSystemService(NotificationManager.class).notify(ID, build(appCtx));
+        if (!running || appCtx == null) return;
+        try {
+            appCtx.getSystemService(NotificationManager.class).notify(ID, build(appCtx));
+        } catch (RuntimeException e) {
+            Log.w("VolumeBooster", "notification", e);
+        }
     };
 
     @Override
@@ -47,9 +53,16 @@ public class BoostService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Notification n = build(this);
-        if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        else startForeground(ID, n);
+        try {
+            Notification n = build(this);
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(ID, n);
+        } catch (RuntimeException e) {
+            // Android refused the notification: keep boosting while the app is open, just without it.
+            Log.w("VolumeBooster", "startForeground", e);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (Booster.level() <= Booster.MIN) stopSelf();   // turned off while starting
         return START_NOT_STICKY;
     }

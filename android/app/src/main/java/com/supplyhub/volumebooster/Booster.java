@@ -13,6 +13,7 @@ import android.media.audiofx.LoudnessEnhancer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -104,7 +105,14 @@ final class Booster {
         // At MAX through the speaker, also take media volume to full. Never with headphones or Bluetooth.
         if (level >= MAX && prev < MAX && !headphones(app)) maxVolume(app);
         if (BoostService.running) BoostService.refreshSoon(app);
-        else app.startForegroundService(new Intent(app, BoostService.class));
+        else {
+            try {
+                app.startForegroundService(new Intent(app, BoostService.class));
+            } catch (RuntimeException e) {
+                // Android refused to start it (the app was in the background). The boost still works while the app is open.
+                Log.w("VolumeBooster", "boost service", e);
+            }
+        }
     }
 
     static synchronized void setSpeaker(boolean on) {

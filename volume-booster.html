@@ -10,6 +10,22 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<script>
+/* If anything below fails to run, say so on screen instead of leaving a dead or blank page. */
+window.addEventListener('error', e => {
+  const msg = (e.message || 'Unknown error') + (e.lineno ? ' (line ' + e.lineno + ')' : '');
+  const show = () => {
+    if (document.getElementById('vbErr')) return;
+    const d = document.createElement('div');
+    d.id = 'vbErr';
+    d.setAttribute('role', 'alert');
+    d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:99;padding:12px 14px;border-radius:12px;background:#ff3b1f;color:#fff;font:14px/1.4 system-ui,sans-serif;user-select:text';
+    d.textContent = 'Part of this screen failed to load. ' + msg + ' · ' + navigator.userAgent.replace(/^.*(Chrome\/[\d.]+).*$/, '$1');
+    document.body.appendChild(d);
+  };
+  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+});
+</script>
 <style>
 /* VOICE: pro-audio hardware, confident and exact, short plain labels.
    IDEA: the faceplate of an amplifier: one long fader, LED meters, a clip light.
@@ -21,6 +37,12 @@
   --muted:light-dark(#5b5954,#a5a29b);--line:light-dark(#cfccc4,#36363c);--well:light-dark(#dddad3,#0f0f11);
   --hot:#ff3b1f;--amber:#ffb000;--go:#22c55e;--focus:light-dark(#0057ff,#7aa7ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Older Android WebViews (before Chrome 123) lack light-dark(): give them the same colours the plain way. */
+@supports not (color:light-dark(#000,#fff)){
+  :root{--bg:#e8e6e1;--panel:#f7f6f3;--ink:#151515;--muted:#5b5954;--line:#cfccc4;--well:#dddad3;--focus:#0057ff}
+  @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17171a;--panel:#222226;--ink:#f1efea;--muted:#a5a29b;--line:#36363c;--well:#0f0f11;--focus:#7aa7ff}}
+  :root[data-theme=dark]{--bg:#17171a;--panel:#222226;--ink:#f1efea;--muted:#a5a29b;--line:#36363c;--well:#0f0f11;--focus:#7aa7ff}
+}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;
@@ -42,7 +64,7 @@ p{margin:0}
 .plate.maxed .big{color:var(--hot)}
 .sub{font-size:17px;color:var(--muted);font-variant-numeric:tabular-nums}
 .sub b{color:var(--ink)}
-.caution{display:none;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4;background:color-mix(in srgb,var(--hot) 14%,transparent);border:1px solid color-mix(in srgb,var(--hot) 45%,transparent)}
+.caution{display:none;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4;background:rgba(255,59,31,.14);border:1px solid rgba(255,59,31,.45);background:color-mix(in srgb,var(--hot) 14%,transparent);border-color:color-mix(in srgb,var(--hot) 45%,transparent)}
 .caution.on{display:block}
 .meters{display:grid;gap:12px;margin-top:auto}
 .meter label{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-bottom:5px}
