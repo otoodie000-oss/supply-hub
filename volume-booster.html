@@ -97,6 +97,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .sw span{display:block}.sw small{display:block;color:var(--muted);font-size:14px;line-height:1.4}
 .notes{columns:2 300px;column-gap:28px;color:var(--muted);font-size:15px}
 .notes p{break-inside:avoid;margin-bottom:12px}.notes b{color:var(--ink)}
+.app .web-only{display:none!important}html:not(.app) .app-only{display:none!important}
+.native{display:grid;gap:12px;margin-top:auto}
+.dot{display:flex;align-items:flex-start;gap:9px;font-size:15px;line-height:1.4}
+.dot::before{content:"";flex:none;width:11px;height:11px;margin-top:4px;border-radius:50%;background:var(--well);border:1px solid var(--line)}
+.dot.on::before{background:var(--go);border-color:var(--go);box-shadow:0 0 8px var(--go)}
+.dot.warn::before{background:var(--amber);border-color:var(--amber)}
+.bar.vol i{background:var(--ink);opacity:.75}
+.nrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hint{font-size:14px;color:var(--muted);line-height:1.4;flex:1 1 160px}
 @media(max-width:600px){
   .plate{grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:16px}
   .ticks{width:44px;font-size:12px}.track{width:64px}.fill{left:25px;right:25px}
@@ -109,7 +118,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <body>
 <div class="wrap">
   <h1>Volume booster</h1>
-  <p class="lede">Drag the fader up to push sound past 100%. A compressor, limiter and soft clipper keep it as loud as your speakers can play without harsh crackle.</p>
+  <p class="lede web-only">Drag the fader up to push sound past 100%. A compressor, limiter and soft clipper keep it as loud as your speakers can play without harsh crackle.</p>
+  <p class="lede app-only">Drag the fader up and every app on your phone gets louder: music, video, games. A built-in limiter keeps peaks just under the ceiling so it stays clean.</p>
 
   <section class="plate" id="plate" aria-label="Boost control">
     <div class="readout">
@@ -118,7 +128,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="sub" id="sub"><b>Normal</b> · 0.0 dB</div>
       </div>
       <div class="caution" id="caution" role="status">Loud zone. The limiter keeps it clean, but keep headphones off and take breaks: long blasts can hurt ears and heat small speakers.</div>
-      <div class="meters">
+      <div class="meters web-only">
         <div class="meter">
           <label><span>Output</span><span id="outTxt">—</span></label>
           <div class="bar" id="outBar"><i></i><em></em></div>
@@ -128,6 +138,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <div class="bar gr" id="grBar"><i></i></div>
         </div>
         <span class="clip" id="clip">At the ceiling</span>
+      </div>
+      <div class="native app-only">
+        <span class="dot" id="nStat">Off at Normal. Slide up to boost every app.</span>
+        <div class="meter">
+          <label><span>Phone volume</span><span id="volTxt">—</span></label>
+          <div class="bar vol" id="volBar"><i></i></div>
+        </div>
+        <div class="nrow"><span class="hint" id="volNote"></span><button id="volMax">Max phone volume</button></div>
       </div>
     </div>
     <div class="fader">
@@ -148,10 +166,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
   </section>
 
   <section class="sec" aria-labelledby="srcH">
-    <h2 id="srcH">What to boost</h2>
+    <h2 id="srcH"><span class="web-only">What to boost</span><span class="app-only">Hear it here</span></h2>
     <div class="row">
       <label class="btn" id="fileBtn">Play a file<input type="file" id="file" accept="audio/*,video/*"></label>
-      <button id="tabBtn" aria-pressed="false">Boost a browser tab</button>
+      <button id="tabBtn" class="web-only" aria-pressed="false">Boost a browser tab</button>
       <button id="testBtn" aria-pressed="false">Test sound</button>
     </div>
     <p class="status" id="status" role="status">Pick a song or video from your device, or try the test sound.</p>
@@ -169,10 +187,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <section class="sec" aria-labelledby="howH">
     <h2 id="howH">How loud can it go?</h2>
     <div class="notes">
-      <p><b>Turn your device volume all the way up first.</b> Browsers can't change system volume; this app boosts the sound itself before it reaches the speakers.</p>
-      <p><b>MAX is the true ceiling.</b> It adds 1000% gain plus 6 dB of drive into the limiter, so nearly every moment of sound sits at full scale. No app can send a signal past full scale, so this is as hard as software can drive your speakers.</p>
+      <p class="web-only"><b>Turn your device volume all the way up first.</b> Browsers can't change system volume; this app boosts the sound itself before it reaches the speakers.</p>
+      <p class="web-only"><b>MAX is the true ceiling.</b> It adds 1000% gain plus 6 dB of drive into the limiter, so nearly every moment of sound sits at full scale. No app can send a signal past full scale, so this is as hard as software can drive your speakers.</p>
       <p><b>Quiet sources gain the most.</b> Soft podcasts, old videos and quiet recordings can get several times louder. Songs that are already mastered loud gain less and get denser, not much louder.</p>
-      <p><b>Boost a browser tab</b> works in Chrome and Edge on a computer: share a tab with "Also share tab audio" ticked and the original sound is muted so you only hear the boosted copy.</p>
+      <p class="app-only"><b>It boosts every app.</b> The fader drives a loudness effect on your phone's whole sound output, so Spotify, YouTube, games and browsers all get louder. If your phone blocks that, the app attaches to each music app that announces its audio instead.</p>
+      <p class="app-only"><b>MAX is the true ceiling.</b> +26 dB of gain into Android's loudness enhancer, which limits peaks so they stay just under full scale. Hitting MAX through the speaker also takes phone volume to full. With headphones or Bluetooth connected it never raises volume for you.</p>
+      <p class="app-only"><b>It keeps going in the background.</b> A notification shows while boosting. Tap Stop there, or slide back to Normal, to turn it off.</p>
+      <p class="web-only"><b>Boost a browser tab</b> works in Chrome and Edge on a computer: share a tab with "Also share tab audio" ticked and the original sound is muted so you only hear the boosted copy.</p>
     </div>
   </section>
 </div>
@@ -180,6 +201,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <script>
 {
 const $ = id => document.getElementById(id);
+// Inside the Android app the page gets window.Native: a bridge to the phone-wide boost, haptics and volume.
+const NATIVE = window.Native || null;
+if (NATIVE) document.documentElement.classList.add('app');
+const readNat = () => { try { return JSON.parse(NATIVE.state()); } catch { return {}; } };
+let nat = NATIVE ? readNat() : null;
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('vb.' + k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
   set(k, v){ try{ localStorage.setItem('vb.' + k, JSON.stringify(v)); }catch{} }
@@ -190,7 +216,7 @@ const haptic = (() => {
   const canVibrate = typeof navigator.vibrate === 'function';
   const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let iosLabel = null, last = 0;
-  if (!canVibrate && isIOS) {
+  if (!NATIVE && !canVibrate && isIOS) {
     iosLabel = document.createElement('label');
     iosLabel.setAttribute('aria-hidden', 'true');
     iosLabel.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none';
@@ -205,7 +231,8 @@ const haptic = (() => {
     if (kind === 'tick' && now - last < 32) return;
     last = now;
     try {
-      if (canVibrate) navigator.vibrate(patterns[kind] || 10);
+      if (NATIVE) NATIVE.haptic(kind);
+      else if (canVibrate) navigator.vibrate(patterns[kind] || 10);
       else if (iosLabel) {
         iosLabel.click();
         if (kind === 'bump') setTimeout(() => iosLabel.click(), 70);
@@ -213,7 +240,7 @@ const haptic = (() => {
       }
     } catch {}
   };
-  return { fire, supported: canVibrate || !!iosLabel };
+  return { fire, supported: !!NATIVE || canVibrate || !!iosLabel };
 })();
 
 /* ---------- Audio engine ---------- */
@@ -253,7 +280,9 @@ function setP(param, v, now){ if (now) param.value = v; else param.setTargetAtTi
 
 function applyLevel(now){
   if (!ctx) return;
-  const v = level, b = Math.min(1, Math.max(0, (v - 100) / 900)), spk = $('spk').checked;
+  const nativeBoost = NATIVE && nat.global !== false;          // the app boosts in-app sound natively, like every other app
+  const v = nativeBoost ? 100 : level;
+  const b = Math.min(1, Math.max(0, (v - 100) / 900)), spk = $('spk').checked && !nativeBoost;
   setP(N.pre.gain, v / 100, now);
   setP(N.comp.threshold, -30 * b, now);
   setP(N.comp.ratio, 1 + 7 * b, now);
@@ -358,14 +387,16 @@ $('testBtn').addEventListener('click', async () => {
 /* ---------- Fader ---------- */
 const saved = Number(store.get('level', 100));
 let level = Number.isFinite(saved) ? Math.min(Math.max(saved, 0), 400) : 100;   // never reopen louder than 400%
-const NORMAL_POS = 0.2;
+if (NATIVE) level = nat.running ? nat.level : 100;                               // the app opens at whatever is running
+const MIN = NATIVE ? 100 : 0, NORMAL_POS = NATIVE ? 0 : 0.2;                     // the app is boost-only: volume keys handle quieter
 const toPos = v => v <= 100 ? v / 100 * NORMAL_POS : NORMAL_POS + (v - 100) / 900 * (1 - NORMAL_POS);
-const toVal = p => p <= NORMAL_POS ? p / NORMAL_POS * 100 : 100 + (p - NORMAL_POS) / (1 - NORMAL_POS) * 900;
+const toVal = p => p <= NORMAL_POS ? (NORMAL_POS ? p / NORMAL_POS * 100 : 100) : 100 + (p - NORMAL_POS) / (1 - NORMAL_POS) * 900;
 const track = $('track'), cap = $('cap'), fill = $('fill'), PAD = 12;
 
 $('ticks').innerHTML = [[0, '0'], [100, 'Normal', 'n'], [250, '250'], [500, '500'], [750, '750'], [1000, 'MAX', 'm']]
-  .map(([v, t, c]) => `<span class="${c || ''}" data-v="${v}">${t}</span>`).join('');
-for (const v of [0, 100, 250, 500, 750, 1000]) {
+  .filter(([v]) => v >= MIN).map(([v, t, c]) => `<span class="${c || ''}" data-v="${v}">${t}</span>`).join('');
+track.setAttribute('aria-valuemin', MIN);
+for (const v of [0, 100, 250, 500, 750, 1000].filter(v => v >= MIN)) {
   const d = document.createElement('div'); d.className = 'notch' + (v === 100 ? ' n' : ''); d.dataset.v = v; track.prepend(d);
 }
 
@@ -385,7 +416,7 @@ const dB = v => v <= 0 ? -Infinity : 20 * Math.log10(v / 100) + (v >= 1000 ? 6 :
 let lastStep = Math.round(level / 25), wasMax = level >= 1000, cautionShown = false;
 
 function setLevel(v, source){
-  v = Math.max(0, Math.min(1000, v));
+  v = Math.max(MIN, Math.min(1000, v));
   if (source === 'drag' && Math.abs(v - 100) < 14) v = 100;            // magnetic detent at Normal
   v = v > 985 ? 1000 : Math.round(v / 5) * 5;
   const prev = level; level = v;
@@ -406,8 +437,33 @@ function setLevel(v, source){
   track.setAttribute('aria-valuenow', v);
   track.setAttribute('aria-valuetext', isMax ? 'Maximum' : `${pct(v)} percent, ${d === -Infinity ? 'muted' : (d >= 0 ? 'plus ' : 'minus ') + Math.abs(d).toFixed(1) + ' decibels'}`);
   document.querySelectorAll('#presets button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === v)));
+  if (NATIVE) { try { nat = JSON.parse(NATIVE.setBoost(v)); } catch {} renderNat(); }
   layout(); applyLevel(); store.set('level', v);
 }
+
+function renderNat(){
+  if (!NATIVE) return;
+  let txt, cls = '';
+  if (!nat.running) txt = 'Off at Normal. Slide up to boost every app.';
+  else if (nat.global && nat.control !== false) { txt = 'Boosting every app on your phone'; cls = 'on'; }
+  else if (nat.global) { txt = 'Another sound app has control of audio effects. Close it, or turn its effects off, for the boost to work.'; cls = 'warn'; }
+  else if (nat.sessions > 0) { txt = `Boosting ${nat.sessions} app${nat.sessions > 1 ? 's' : ''} that shared ${nat.sessions > 1 ? 'their' : 'its'} audio. This phone blocks a phone-wide boost.`; cls = 'on'; }
+  else { txt = 'This phone blocks a phone-wide boost. Sound played here is still boosted, and so are music apps that share their audio.'; cls = 'warn'; }
+  $('nStat').textContent = txt; $('nStat').className = 'dot ' + cls;
+  const f = nat.volMax ? nat.vol / nat.volMax : 0;
+  $('volBar').firstElementChild.style.width = (f * 100) + '%';
+  $('volTxt').textContent = nat.volMax ? `${nat.vol} of ${nat.volMax}` : '—';
+  $('volMax').disabled = !!nat.volMax && nat.vol >= nat.volMax;
+  $('volNote').textContent = nat.headphones ? 'Headphones or Bluetooth connected: volume is never raised for you.'
+    : nat.vol < nat.volMax ? 'Full phone volume gives the boost the most to work with.' : 'Phone volume is at full.';
+}
+// Called by the app when it resumes, volume keys change, headphones connect, or the notification stops the boost.
+window.vbSync = () => {
+  nat = readNat();
+  const want = nat.running ? nat.level : 100;
+  if (want !== level) setLevel(want); else renderNat();
+  applyLevel();
+};
 
 let dragging = false;
 function fromPointer(e){
@@ -416,29 +472,35 @@ function fromPointer(e){
   setLevel(toVal(p), 'drag');
 }
 track.addEventListener('pointerdown', e => {
-  dragging = true; track.setPointerCapture(e.pointerId); track.classList.add('dragging'); track.focus({ preventScroll: true });
+  dragging = true; track.setPointerCapture(e.pointerId); track.classList.add('dragging');
   haptic.fire('tap'); fromPointer(e);
 });
 track.addEventListener('pointermove', e => { if (dragging) fromPointer(e); });
-const endDrag = () => { dragging = false; track.classList.remove('dragging'); };
+const settled = () => { if (NATIVE && NATIVE.settled) try { NATIVE.settled(); } catch {} };
+const endDrag = () => { if (dragging) settled(); dragging = false; track.classList.remove('dragging'); };
 track.addEventListener('pointerup', endDrag); track.addEventListener('pointercancel', endDrag);
 track.addEventListener('wheel', e => { e.preventDefault(); setLevel(level + (e.deltaY < 0 ? 10 : -10), 'key'); }, { passive: false });
 track.addEventListener('keydown', e => {
   const step = level < 100 || (level === 100 && /Down|Left/.test(e.key)) ? 5 : 10;
   const map = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 100, PageDown: -100 };
   if (e.key in map) setLevel(level + map[e.key], 'key');
-  else if (e.key === 'Home') setLevel(0, 'key');
+  else if (e.key === 'Home') setLevel(MIN, 'key');
   else if (e.key === 'End') setLevel(1000, 'key');
   else return;
   e.preventDefault();
 });
-$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { haptic.fire('tap'); setLevel(+b.dataset.v, 'preset'); } });
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { haptic.fire('tap'); setLevel(+b.dataset.v, 'preset'); settled(); } });
 
 /* ---------- Toggles ---------- */
 $('spk').checked = store.get('speaker', false);
 $('hap').checked = store.get('haptics', true);
 if (!haptic.supported) $('hapNote').textContent = 'This device has no web haptics. On Android phones and iPhones with iOS 18 or later you feel ticks as you drag.';
-$('spk').addEventListener('change', () => { haptic.fire('tap'); store.set('speaker', $('spk').checked); applyLevel(); });
+$('spk').addEventListener('change', () => { haptic.fire('tap'); store.set('speaker', $('spk').checked); if (NATIVE) NATIVE.setSpeaker($('spk').checked); applyLevel(); });
+if (NATIVE) {
+  NATIVE.setSpeaker($('spk').checked);
+  $('volMax').addEventListener('click', () => { haptic.fire('tap'); NATIVE.maxVolume(); setTimeout(window.vbSync, 150); });
+  say('The boost already works in every app. Use these to hear it right here.');
+}
 $('hap').addEventListener('change', () => { store.set('haptics', $('hap').checked); haptic.fire('bump'); });
 $('fileBtn').addEventListener('pointerdown', () => haptic.fire('tap'));
 
