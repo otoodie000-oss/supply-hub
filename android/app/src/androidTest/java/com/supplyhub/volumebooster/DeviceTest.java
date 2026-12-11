@@ -40,6 +40,8 @@ public class DeviceTest extends InstrumentationTestCase {
         Instrumentation ins = getInstrumentation();
         Context target = ins.getTargetContext();
         CrashLog.clear(target);
+        if (android.os.Build.VERSION.SDK_INT >= 33)   // so the boost notification can show
+            ins.getUiAutomation().grantRuntimePermission(target.getPackageName(), android.Manifest.permission.POST_NOTIFICATIONS);
         Intent i = new Intent(target, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         MainActivity a = (MainActivity) ins.startActivitySync(i);
         ins.waitForIdleSync();

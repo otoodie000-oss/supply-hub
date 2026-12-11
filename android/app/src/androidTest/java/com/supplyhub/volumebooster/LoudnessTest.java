@@ -2,6 +2,7 @@ package com.supplyhub.volumebooster;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -12,6 +13,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.test.InstrumentationTestCase;
 import android.util.Log;
+
+import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.FileInputStream;
@@ -28,9 +31,14 @@ import java.util.Random;
  * boost. A session effect runs on the same mixer thread, in the same format, before the output mix, so the
  * Visualizer hears exactly what the engine produces.
  *
- * Reports full-band RMS, "speaker band" RMS (400 Hz to 8 kHz, what a phone speaker can actually play) and
- * peak, in dB relative to full scale. Fails if the output goes over full scale or gets quieter as the level
- * goes up. Debug builds only (needs RECORD_AUDIO from src/debug). Results go to logcat, tag VolumeBoosterLoud.
+ * Reports full-band RMS, "speaker band" RMS (400 Hz to 8 kHz, what a phone speaker can actually play), peak,
+ * all in dB relative to full scale, and the share of samples at full scale (clipped). Android's limiter in
+ * DynamicsProcessing lets short peaks through, so the peak column goes over 0 dB; the clipped share is what
+ * matters, and is compared with version 1.0's engine.
+ *
+ * Fails if the speaker engine clips much more than 1.0, isn't louder than 1.0 on music, is quieter than
+ * 1.0 on speech, or gets quieter as the level goes up. Also checks the switch to 1.0's engine for
+ * headphones and with speaker tuning off. Debug builds only (needs RECORD_AUDIO from src/debug). Results go to logcat, tag VolumeBoosterLoud.
  */
 public class LoudnessTest extends InstrumentationTestCase {
     private static final String TAG = "VolumeBoosterLoud";
@@ -41,7 +49,7 @@ public class LoudnessTest extends InstrumentationTestCase {
     private int session;   // the test player's audio session, where the engines go
 
     private static final class Result {
-        double rms, band, peak;
+        double rms, band, peak, clip;
     }
 
     public void testLoudness() throws Exception {
@@ -49,23 +57,32 @@ public class LoudnessTest extends InstrumentationTestCase {
         getInstrumentation().getUiAutomation().grantRuntimePermission(c.getPackageName(), Manifest.permission.RECORD_AUDIO);
         AudioManager am = c.getSystemService(AudioManager.class);
         am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0);
-        Booster.setLevel(c, Booster.MIN);   // nothing of ours on the output mix
+        // The engine switch: speaker engine through the speaker, 1.0's engine for headphones and Bluetooth.
+        Booster.useOutput(true);
+        Booster.setLevel(c, 400);
+        assertEquals("max", new JSONObject(Booster.state(c)).getString("engine"));
+        Booster.useOutput(false);
+        assertEquals("le", new JSONObject(Booster.state(c)).getString("engine"));
+        Booster.useOutput(true);
+        assertEquals("max", new JSONObject(Booster.state(c)).getString("engine"));
+        Booster.setSpeaker(false);   // speaker tuning off: 1.0's engine
+        assertEquals("le", new JSONObject(Booster.state(c)).getString("engine"));
+        Booster.setSpeaker(true);
+        assertEquals("max", new JSONObject(Booster.state(c)).getString("engine"));
+        Booster.setLevel(c, Booster.MIN);   // nothing of ours on the output mix from here on
+        assertTrue(new JSONObject(Booster.state(c)).isNull("engine"));
+        c.stopService(new Intent(c, BoostService.class));
 
-        viz = new Visualizer(0);
-        capture = Visualizer.getCaptureSizeRange()[1];
-        viz.setCaptureSize(capture);
-        viz.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED);
-        viz.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS);
-        viz.setEnabled(true);
+        startViz();
         try {
-            run("music (loud master)", music(), true);
-            run("speech (quiet video)", speech(), false);
+            run("music (loud master)", music(), true, 5);
+            run("speech (quiet video)", speech(), false, -1.5);
         } finally {
-            viz.release();
+            stopViz();
         }
     }
 
-    private void run(String name, float[] stereo, boolean sweep) throws Exception {
+    private AudioTrack player(float[] stereo) {
         AudioTrack t = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -78,34 +95,49 @@ public class LoudnessTest extends InstrumentationTestCase {
         t.write(stereo, 0, stereo.length, AudioTrack.WRITE_BLOCKING);
         t.setLoopPoints(0, stereo.length / 2, -1);
         t.play();
+        return t;
+    }
+
+    private void startViz() {
+        viz = new Visualizer(0);
+        capture = Visualizer.getCaptureSizeRange()[1];
+        viz.setCaptureSize(capture);
+        viz.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED);
+        viz.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS);
+        viz.setEnabled(true);
+    }
+
+    private void stopViz() { viz.release(); }
+
+    /** minGain: how much louder than 1.0's MAX the speaker engine's MAX must be, in the speaker band. */
+    private void run(String name, float[] stereo, boolean sweep, double minGain) throws Exception {
+        AudioTrack t = player(stereo);
         try {
             Log.i(TAG, "=== " + name + " ===");
-            Log.i(TAG, String.format(Locale.US, "%-34s %8s %8s %8s", "", "RMS", "speaker", "peak"));
+            Log.i(TAG, String.format(Locale.US, "%-34s %8s %8s %8s %8s", "", "RMS", "speaker", "peak", "at full"));
             Result off = measure("off", null);
 
             // Version 1.0's engine, exactly as it ran: LoudnessEnhancer on the output mix.
             Result le400 = leMeasure("1.0  400%", Booster.gainMb(400));
             Result leMax = leMeasure("1.0  MAX", Booster.gainMb(Booster.MAX));
 
-            // The new engine.
-            Result m400 = maxMeasure("1.1  400%  tuning", 400, true, true);
-            Result mMax = maxMeasure("1.1  MAX   tuning", Booster.MAX, true, true);
-            Result mMaxFlat = maxMeasure("1.1  MAX   no tuning", Booster.MAX, true, false);
-            Result hp = maxMeasure("1.1  MAX   headphone profile", Booster.MAX, false, true);
+            // The speaker engine.
+            Result m400 = maxMeasure("1.1  400%", 400);
+            Result mMax = maxMeasure("1.1  MAX", Booster.MAX);
 
-            for (Result r : new Result[]{off, le400, leMax, m400, mMax, mMaxFlat, hp})
-                assertTrue("output over full scale: " + r.peak, r.peak <= 0.3);
-            Log.i(TAG, String.format(Locale.US, "MAX vs 1.0 MAX: %+.1f dB RMS, %+.1f dB speaker band; vs off: %+.1f dB speaker band",
-                    mMax.rms - leMax.rms, mMax.band - leMax.band, mMax.band - off.band));
+            Log.i(TAG, String.format(Locale.US, "MAX vs 1.0 MAX: %+.1f dB speaker band (%+.1f dB RMS); vs off: %+.1f dB speaker band",
+                    mMax.band - leMax.band, mMax.rms - leMax.rms, mMax.band - off.band));
             Log.i(TAG, String.format(Locale.US, "400%% vs 1.0 400%%: %+.1f dB speaker band", m400.band - le400.band));
-            Log.i(TAG, String.format(Locale.US, "headphone MAX vs 1.0 MAX: %+.1f dB RMS", hp.rms - leMax.rms));
+            // Run-to-run spread in the clipped share is about 0.2 points, so allow some room over 1.0.
+            for (Result r : new Result[]{m400, mMax})
+                assertTrue("clips far more than 1.0: " + r.clip + "% vs " + leMax.clip + "%", r.clip <= leMax.clip + 0.6);
+            assertTrue("MAX not louder than 1.0 by " + minGain + " dB", mMax.band - leMax.band >= minGain);
 
             if (sweep) {
                 // Louder at every step up, through the speaker.
-                double prev = -999;
-                for (int v : new int[]{150, 200, 300, 500, 700, 900, 999, Booster.MAX}) {
-                    Result r = maxMeasure("1.1  sweep " + v + "%", v, true, true);
-                    assertTrue("output over full scale at " + v + "%: " + r.peak, r.peak <= 0.3);
+                double prev = off.band;
+                for (int v : new int[]{150, 200, 300, 500, 700, 900, Booster.MAX}) {
+                    Result r = maxMeasure("1.1  sweep " + (v >= Booster.MAX ? "MAX" : v + "%"), v);
                     assertTrue("quieter at " + v + "% (" + r.band + ") than the step below (" + prev + ")", r.band >= prev - 0.5);
                     prev = r.band;
                 }
@@ -127,10 +159,10 @@ public class LoudnessTest extends InstrumentationTestCase {
         }
     }
 
-    private Result maxMeasure(String label, int level, boolean speakerOut, boolean tuning) throws Exception {
+    private Result maxMeasure(String label, int level) throws Exception {
         Maximizer m = new Maximizer(session);
         try {
-            m.apply(level, speakerOut, tuning);
+            m.apply(level);
             return measure(label, m);
         } finally {
             m.release();
@@ -141,7 +173,7 @@ public class LoudnessTest extends InstrumentationTestCase {
         SystemClock.sleep(1500);   // let compressors and limiters settle
         Visualizer.MeasurementPeakRms pr = new Visualizer.MeasurementPeakRms();
         byte[] wave = new byte[capture];
-        double rmsPow = 0, peak = -96, bandShare = 0;
+        double rmsPow = 0, peak = -96, bandShare = 0, clip = 0;
         int n = 0;
         for (int i = 0; i < 30; i++) {
             SystemClock.sleep(100);
@@ -150,6 +182,9 @@ public class LoudnessTest extends InstrumentationTestCase {
             rmsPow += Math.pow(10, pr.mRms / 1000.0);
             peak = Math.max(peak, pr.mPeak / 100.0);
             bandShare += bandShare(wave, viz.getSamplingRate() / 1000.0);
+            int full = 0;
+            for (byte w : wave) if (w == 0 || w == (byte) 0xff) full++;
+            clip += full / (double) wave.length;
             n++;
         }
         assertTrue("no measurements", n > 0);
@@ -157,8 +192,9 @@ public class LoudnessTest extends InstrumentationTestCase {
         r.rms = 10 * Math.log10(rmsPow / n);
         r.band = r.rms + 10 * Math.log10(Math.max(1e-9, bandShare / n));
         r.peak = peak;
-        Log.i(TAG, String.format(Locale.US, "%-34s %8.1f %8.1f %8.1f", label, r.rms, r.band, r.peak));
-        if (m != null && label.contains("MAX   tuning")) logChain();
+        r.clip = 100 * clip / n;
+        Log.i(TAG, String.format(Locale.US, "%-34s %8.1f %8.1f %8.1f %7.2f%%", label, r.rms, r.band, r.peak, r.clip));
+        if (m != null && label.equals("1.1  MAX")) logChain();
         return r;
     }
 

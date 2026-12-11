@@ -141,7 +141,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <div class="wrap">
   <h1>Volume booster</h1>
   <p class="lede web-only">Drag the fader up to push sound past 100%. A compressor, limiter and soft clipper keep it as loud as your speakers can play without harsh crackle.</p>
-  <p class="lede app-only">Drag the fader up and every app on your phone gets louder: music, video, games. A built-in limiter keeps peaks just under the ceiling so it stays clean.</p>
+  <p class="lede app-only">Drag the fader up and every app on your phone gets louder: music, video, games. Built-in compression and limiting keep it as clean as that level allows.</p>
 
   <section class="plate" id="plate" aria-label="Boost control">
     <div class="readout">
@@ -201,7 +201,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <section class="sec" aria-labelledby="tunH">
     <h2 id="tunH">Tuning</h2>
     <div class="toggles">
-      <label class="sw"><input type="checkbox" id="spk"><span>Small speaker mode<small>Cuts deep bass that phone and laptop speakers can't play, and lifts the 3 kHz range your ears hear best. Frees headroom so the boost goes further.</small></span></label>
+      <label class="sw"><input type="checkbox" id="spk"><span><span class="web-only">Small speaker mode</span><span class="app-only">Speaker tuning</span><small class="web-only">Cuts deep bass that phone and laptop speakers can't play, and lifts the 3 kHz range your ears hear best. Frees headroom so the boost goes further.</small><small class="app-only">Cuts deep bass the phone speaker can't play so the boost goes into sound it can. Most of the extra loudness comes from this. Off: the first version's full-range engine. Speaker only.</small></span></label>
       <label class="sw"><input type="checkbox" id="hap"><span>Haptics<small id="hapNote">Ticks as you drag, a bump at 100% and a buzz at MAX.</small></span></label>
     </div>
   </section>
@@ -211,9 +211,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div class="notes">
       <p class="web-only"><b>Turn your device volume all the way up first.</b> Browsers can't change system volume; this app boosts the sound itself before it reaches the speakers.</p>
       <p class="web-only"><b>MAX is the true ceiling.</b> It adds 1000% gain plus 6 dB of drive into the limiter, so nearly every moment of sound sits at full scale. No app can send a signal past full scale, so this is as hard as software can drive your speakers.</p>
-      <p><b>Quiet sources gain the most.</b> Soft podcasts, old videos and quiet recordings can get several times louder. Songs that are already mastered loud gain less and get denser, not much louder.</p>
+      <p class="web-only"><b>Quiet sources gain the most.</b> Soft podcasts, old videos and quiet recordings can get several times louder. Songs that are already mastered loud gain less and get denser, not much louder.</p>
+      <p class="app-only"><b>Quiet sources gain the most from the fader.</b> Soft podcasts and old videos can get several times louder. Bass-heavy music gains the most from speaker tuning. Speech that's already loud has little room left.</p>
       <p class="app-only"><b>It boosts every app.</b> The fader drives a loudness effect on your phone's whole sound output, so Spotify, YouTube, games and browsers all get louder. If your phone blocks that, the app attaches to each music app that announces its audio instead.</p>
-      <p class="app-only"><b>MAX is the true ceiling.</b> +26 dB of gain into Android's loudness enhancer, which limits peaks so they stay just under full scale. Hitting MAX through the speaker also takes phone volume to full. With headphones or Bluetooth connected it never raises volume for you.</p>
+      <p class="app-only"><b>MAX is as loud as the speaker plays cleanly.</b> On Android 9 and later the speaker gets a maximizer: it cuts deep bass the speaker can't reproduce, spends that room on sound it can, and a three-band compressor lifts the quieter parts. Measured on music, that's about 8 dB louder through the speaker than the first version, with a similar amount of clipping. Pushing harder only added crackle, so MAX stops there. Hitting MAX through the speaker also takes phone volume to full.</p>
+      <p class="app-only"><b>Headphones and Bluetooth get the gentler engine.</b> As soon as they connect the app switches to the first version's loudness enhancer, which has a hard ceiling, and it never raises volume for you.</p>
       <p class="app-only"><b>It keeps going in the background.</b> A notification shows while boosting. Tap Stop there, or slide back to Normal, to turn it off.</p>
       <p class="web-only"><b>Boost a browser tab</b> works in Chrome and Edge on a computer: share a tab with "Also share tab audio" ticked and the original sound is muted so you only hear the boosted copy.</p>
     </div>
@@ -434,9 +436,10 @@ function layout(){
 const faderRO = new ResizeObserver(layout); faderRO.observe(track);
 
 const pct = v => Math.round(v);
-// MAX adds drive past 1000% (+20 dB): 6 dB on the web; in the app, whatever the phone's engine reports.
-const maxDrive = () => NATIVE && nat && nat.maxDb > 20 ? nat.maxDb - 20 : 6;
-const dB = v => v <= 0 ? -Infinity : 20 * Math.log10(v / 100) + (v >= 1000 ? maxDrive() : 0);
+// MAX adds 6 dB of drive past 1000% (+20 dB), except in the app's speaker engine, which stops at +20 dB
+// because more only clipped (see Maximizer.java).
+const speakerEngine = () => !!(NATIVE && nat && nat.engine === 'max');
+const dB = v => v <= 0 ? -Infinity : 20 * Math.log10(v / 100) + (v >= 1000 && !speakerEngine() ? 6 : 0);
 let lastStep = Math.round(level / 25), wasMax = level >= 1000, cautionShown = false;
 
 function setLevel(v, source){
@@ -451,17 +454,17 @@ function setLevel(v, source){
     else if (Math.round(v / 25) !== lastStep) haptic.fire('tick');
   }
   lastStep = Math.round(v / 25); wasMax = isMax;
+  if (NATIVE) { try { nat = JSON.parse(NATIVE.setBoost(v)); } catch {} renderNat(); }   // first: the engine sets the readout
   const d = dB(v);
   $('big').innerHTML = isMax ? 'MAX' : `${pct(v)}<small>%</small>`;
   $('sub').innerHTML = v === 0 ? '<b>Muted</b>' :
-    `<b>${isMax ? '1000% + drive' : v === 100 ? 'Normal' : v < 100 ? 'Quieter' : 'Boosted'}</b> · ${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB`;
+    `<b>${isMax ? (speakerEngine() ? 'Speaker maximizer' : '1000% + drive') : v === 100 ? 'Normal' : v < 100 ? 'Quieter' : 'Boosted'}</b> · ${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB`;
   $('plate').classList.toggle('maxed', isMax);
   if (v >= 500) cautionShown = true;
   $('caution').classList.toggle('on', cautionShown && v >= 400);
   track.setAttribute('aria-valuenow', v);
   track.setAttribute('aria-valuetext', isMax ? 'Maximum' : `${pct(v)} percent, ${d === -Infinity ? 'muted' : (d >= 0 ? 'plus ' : 'minus ') + Math.abs(d).toFixed(1) + ' decibels'}`);
   document.querySelectorAll('#presets button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === v)));
-  if (NATIVE) { try { nat = JSON.parse(NATIVE.setBoost(v)); } catch {} renderNat(); }
   layout(); applyLevel(); store.set('level', v);
 }
 
@@ -483,10 +486,10 @@ function renderNat(){
 }
 // Called by the app when it resumes, volume keys change, headphones connect, or the notification stops the boost.
 window.vbSync = () => {
-  const drive = maxDrive();
+  const was = speakerEngine();
   nat = readNat();
   const want = nat.running ? nat.level : 100;
-  if (want !== level || maxDrive() !== drive) setLevel(want); else renderNat();   // headphones change what MAX means
+  if (want !== level || speakerEngine() !== was) setLevel(want); else renderNat();   // headphones switch engine
   applyLevel();
 };
 
@@ -520,7 +523,11 @@ $('presets').addEventListener('click', e => { const b = e.target.closest('button
 $('spk').checked = store.get('speaker', !!NATIVE);   // the app's speaker tuning is on unless turned off
 $('hap').checked = store.get('haptics', true);
 if (!haptic.supported) $('hapNote').textContent = 'This device has no web haptics. On Android phones and iPhones with iOS 18 or later you feel ticks as you drag.';
-$('spk').addEventListener('change', () => { haptic.fire('tap'); store.set('speaker', $('spk').checked); if (NATIVE) NATIVE.setSpeaker($('spk').checked); applyLevel(); });
+$('spk').addEventListener('change', () => {
+  haptic.fire('tap'); store.set('speaker', $('spk').checked);
+  if (NATIVE) { NATIVE.setSpeaker($('spk').checked); window.vbSync(); }   // may switch engine
+  applyLevel();
+});
 if (NATIVE) {
   NATIVE.setSpeaker($('spk').checked);
   $('volMax').addEventListener('click', () => { haptic.fire('tap'); NATIVE.maxVolume(); setTimeout(window.vbSync, 150); });
