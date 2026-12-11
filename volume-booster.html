@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#e8e6e1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17171a" media="(prefers-color-scheme: dark)">
+<title>Volume booster</title>
+<meta name="claude:search" content="A volume booster app with a big hardware-style fader that raises playback loudness up to 1000% through a gain, compressor, limiter and soft-clip chain. Play a local audio or video file, boost another browser tab's sound, or try a built-in test loop, while LED meters show output level and limiter work. Sliders and buttons give haptic ticks on supported phones. Similar to an audio amplifier faceplate or loudness maximizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+/* VOICE: pro-audio hardware, confident and exact, short plain labels.
+   IDEA: the faceplate of an amplifier: one long fader, LED meters, a clip light.
+   PICTURE: a tall fader with a glowing cap beside a huge gain readout and LED meters.
+   COLOUR and TYPE: brushed aluminium (graphite at night), LED green/amber, hot red for the loud zone; Archivo, extra-wide for numbers.
+   LAYOUT: faceplate first (readout + meters left, fader right, side by side even on phones), then source, then tuning and notes. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#e8e6e1,#17171a);--panel:light-dark(#f7f6f3,#222226);--ink:light-dark(#151515,#f1efea);
+  --muted:light-dark(#5b5954,#a5a29b);--line:light-dark(#cfccc4,#36363c);--well:light-dark(#dddad3,#0f0f11);
+  --hot:#ff3b1f;--amber:#ffb000;--go:#22c55e;--focus:light-dark(#0057ff,#7aa7ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:980px;margin:0 auto;padding:clamp(16px,3vw,40px) max(4vw,14px) 48px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.05;margin:0;font-weight:800;font-stretch:112%;text-wrap:balance}
+h2{font-size:20px;margin:0 0 10px;font-weight:700}
+p{margin:0}
+.lede{color:var(--muted);max-width:62ch;margin-top:6px}
+.plate{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:clamp(16px,3vw,32px);
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(14px,3vw,40px);position:relative;
+  box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 18px 40px -24px rgba(0,0,0,.35)}
+.plate.maxed{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot),0 18px 50px -18px rgba(255,59,31,.55)}
+.plate.shake{animation:shake .35s}
+@keyframes shake{20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(1px)}}
+.readout{display:flex;flex-direction:column;gap:14px}
+.big{font-size:clamp(56px,13vw,128px);line-height:.95;font-weight:850;font-stretch:125%;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap}
+.big small{font-size:.4em;font-weight:700;margin-left:.06em}
+.plate.maxed .big{color:var(--hot)}
+.sub{font-size:17px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sub b{color:var(--ink)}
+.caution{display:none;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4;background:color-mix(in srgb,var(--hot) 14%,transparent);border:1px solid color-mix(in srgb,var(--hot) 45%,transparent)}
+.caution.on{display:block}
+.meters{display:grid;gap:12px;margin-top:auto}
+.meter label{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-bottom:5px}
+.meter label span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:18px;border-radius:5px;background:var(--well);overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--go) 0 62%,var(--amber) 62% 86%,var(--hot) 86%);background-size:var(--full,100%) 100%;
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)}
+.bar.gr i{background:var(--amber)}
+.bar em{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.7;left:0}
+.clip{display:inline-flex;align-items:center;gap:7px;font-size:14px;color:var(--muted)}
+.clip::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--well);border:1px solid var(--line)}
+.clip.on::before{background:var(--hot);border-color:var(--hot);box-shadow:0 0 10px var(--hot)}
+/* fader */
+.fader{display:grid;grid-template-columns:auto auto;gap:10px;height:clamp(300px,52vh,440px);user-select:none;-webkit-user-select:none}
+.ticks{position:relative;width:62px;font-size:13px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;right:0;transform:translateY(50%);white-space:nowrap;line-height:1}
+.ticks span.n{color:var(--ink);font-weight:700}.ticks span.m{color:var(--hot);font-weight:800}
+.track{position:relative;width:76px;border-radius:16px;background:var(--well);touch-action:none;cursor:ns-resize;outline:none;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.25)}
+.track:focus-visible{box-shadow:0 0 0 3px var(--focus),inset 0 2px 6px rgba(0,0,0,.25)}
+.fill{position:absolute;left:30px;right:30px;bottom:12px;border-radius:8px;
+  background:linear-gradient(0deg,var(--go),var(--go) 18%,var(--amber) 55%,var(--hot) 88%);background-size:100% var(--h,300px);background-position:bottom}
+.notch{position:absolute;left:10px;right:10px;height:2px;background:var(--line)}
+.notch.n{background:var(--ink);opacity:.55}
+.cap{position:absolute;left:4px;right:4px;height:44px;margin-bottom:-22px;border-radius:10px;
+  background:linear-gradient(180deg,#fdfdfc,#cfcdc8 48%,#b9b6b0 52%,#e7e5e1);border:1px solid rgba(0,0,0,.28);
+  box-shadow:0 6px 14px rgba(0,0,0,.35);transition:box-shadow .2s}
+.cap::after{content:"";position:absolute;left:10px;right:10px;top:50%;height:3px;margin-top:-1.5px;background:#222;border-radius:2px}
+.track.dragging .cap{box-shadow:0 10px 20px rgba(0,0,0,.4)}
+.plate.maxed .cap{background:linear-gradient(180deg,#ff8b72,var(--hot) 48%,#d42a10 52%,#ff6a4d);box-shadow:0 0 22px rgba(255,59,31,.8)}
+/* sections */
+.sec{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,26px)}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button,.btn{font:inherit;font-size:16px;font-weight:650;min-height:46px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;position:relative}
+button:focus-visible,.btn:focus-within,.sw:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.presets button{min-width:72px;justify-content:center}
+.status{margin-top:12px;color:var(--muted);font-size:15px;min-height:1.5em}
+.status.err{color:var(--hot)}
+.player{margin-top:14px;display:none}.player.on{display:block}
+.player video{width:100%;max-height:52vh;border-radius:12px;background:#000;display:block}
+.player.audio video{height:54px;background:transparent}
+.toggles{display:grid;gap:4px}
+.sw{display:flex;align-items:center;gap:14px;padding:10px 0;cursor:pointer;border-radius:10px}
+.sw input{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:30px;border-radius:15px;background:var(--well);border:1px solid var(--line);position:relative;margin:0;cursor:pointer;transition:background .15s}
+.sw input::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .15s}
+.sw input:checked{background:var(--go);border-color:var(--go)}
+.sw input:checked::after{transform:translateX(22px)}
+.sw span{display:block}.sw small{display:block;color:var(--muted);font-size:14px;line-height:1.4}
+.notes{columns:2 300px;column-gap:28px;color:var(--muted);font-size:15px}
+.notes p{break-inside:avoid;margin-bottom:12px}.notes b{color:var(--ink)}
+@media(max-width:600px){
+  .plate{grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:16px}
+  .ticks{width:44px;font-size:12px}.track{width:64px}.fill{left:25px;right:25px}
+  .big{font-size:clamp(44px,15vw,72px)}.sub{font-size:15px}
+  .bar{height:14px}
+}
+@media(prefers-reduced-motion:reduce){.plate.shake{animation:none}.cap,.sw input,.sw input::after{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Volume booster</h1>
+  <p class="lede">Drag the fader up to push sound past 100%. A compressor, limiter and soft clipper keep it as loud as your speakers can play without harsh crackle.</p>
+
+  <section class="plate" id="plate" aria-label="Boost control">
+    <div class="readout">
+      <div>
+        <div class="big" id="big" aria-live="off">100<small>%</small></div>
+        <div class="sub" id="sub"><b>Normal</b> · 0.0 dB</div>
+      </div>
+      <div class="caution" id="caution" role="status">Loud zone. The limiter keeps it clean, but keep headphones off and take breaks: long blasts can hurt ears and heat small speakers.</div>
+      <div class="meters">
+        <div class="meter">
+          <label><span>Output</span><span id="outTxt">—</span></label>
+          <div class="bar" id="outBar"><i></i><em></em></div>
+        </div>
+        <div class="meter">
+          <label><span>Limiter working</span><span id="grTxt">0.0 dB</span></label>
+          <div class="bar gr" id="grBar"><i></i></div>
+        </div>
+        <span class="clip" id="clip">At the ceiling</span>
+      </div>
+    </div>
+    <div class="fader">
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <div class="track" id="track" role="slider" tabindex="0" aria-label="Boost" aria-orientation="vertical"
+           aria-valuemin="0" aria-valuemax="1000" aria-valuenow="100">
+        <div class="fill" id="fill"></div>
+        <div class="cap" id="cap"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-label="Quick levels">
+    <div class="row presets" id="presets">
+      <button data-v="100">100%</button><button data-v="200">200%</button><button data-v="400">400%</button>
+      <button data-v="700">700%</button><button data-v="1000">MAX</button>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="srcH">
+    <h2 id="srcH">What to boost</h2>
+    <div class="row">
+      <label class="btn" id="fileBtn">Play a file<input type="file" id="file" accept="audio/*,video/*"></label>
+      <button id="tabBtn" aria-pressed="false">Boost a browser tab</button>
+      <button id="testBtn" aria-pressed="false">Test sound</button>
+    </div>
+    <p class="status" id="status" role="status">Pick a song or video from your device, or try the test sound.</p>
+    <div class="player" id="player"><video id="media" controls playsinline preload="metadata"></video></div>
+  </section>
+
+  <section class="sec" aria-labelledby="tunH">
+    <h2 id="tunH">Tuning</h2>
+    <div class="toggles">
+      <label class="sw"><input type="checkbox" id="spk"><span>Small speaker mode<small>Cuts deep bass that phone and laptop speakers can't play, and lifts the 3 kHz range your ears hear best. Frees headroom so the boost goes further.</small></span></label>
+      <label class="sw"><input type="checkbox" id="hap"><span>Haptics<small id="hapNote">Ticks as you drag, a bump at 100% and a buzz at MAX.</small></span></label>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="howH">
+    <h2 id="howH">How loud can it go?</h2>
+    <div class="notes">
+      <p><b>Turn your device volume all the way up first.</b> Browsers can't change system volume; this app boosts the sound itself before it reaches the speakers.</p>
+      <p><b>MAX is the true ceiling.</b> It adds 1000% gain plus 6 dB of drive into the limiter, so nearly every moment of sound sits at full scale. No app can send a signal past full scale, so this is as hard as software can drive your speakers.</p>
+      <p><b>Quiet sources gain the most.</b> Soft podcasts, old videos and quiet recordings can get several times louder. Songs that are already mastered loud gain less and get denser, not much louder.</p>
+      <p><b>Boost a browser tab</b> works in Chrome and Edge on a computer: share a tab with "Also share tab audio" ticked and the original sound is muted so you only hear the boosted copy.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('vb.' + k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem('vb.' + k, JSON.stringify(v)); }catch{} }
+};
+
+/* ---------- Haptics: Android vibrate, iOS 18+ switch-toggle trick ---------- */
+const haptic = (() => {
+  const canVibrate = typeof navigator.vibrate === 'function';
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let iosLabel = null, last = 0;
+  if (!canVibrate && isIOS) {
+    iosLabel = document.createElement('label');
+    iosLabel.setAttribute('aria-hidden', 'true');
+    iosLabel.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none';
+    const sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1;
+    iosLabel.append(sw); document.body.append(iosLabel);
+  }
+  const patterns = { tick: 5, tap: 12, bump: 22, max: [30, 50, 30, 50, 90] };
+  const fire = kind => {
+    if (!$('hap').checked) return;
+    const now = performance.now();
+    if (kind === 'tick' && now - last < 32) return;
+    last = now;
+    try {
+      if (canVibrate) navigator.vibrate(patterns[kind] || 10);
+      else if (iosLabel) {
+        iosLabel.click();
+        if (kind === 'bump') setTimeout(() => iosLabel.click(), 70);
+        if (kind === 'max') [80, 160, 240].forEach(t => setTimeout(() => iosLabel.click(), t));
+      }
+    } catch {}
+  };
+  return { fire, supported: canVibrate || !!iosLabel };
+})();
+
+/* ---------- Audio engine ---------- */
+let ctx = null, N = null, current = null, mediaNode = null, tabStream = null, testSrc = null, testBuf = null;
+
+function softClipCurve(){
+  const n = 8192, R = 4, t = 0.85, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = (i / (n - 1) * 2 - 1) * R, a = Math.abs(s);
+    const y = a <= t ? a : t + (1 - t) * Math.tanh((a - t) / (1 - t));
+    curve[i] = Math.sign(s) * y * 0.98;
+  }
+  return curve;
+}
+
+function engine(){
+  if (ctx) return ctx;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC({ latencyHint: 'playback' });
+  const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
+  N = { pre: gain(1), hp: ctx.createBiquadFilter(), pres: ctx.createBiquadFilter(), comp: ctx.createDynamicsCompressor(),
+        drive: gain(1), lim: ctx.createDynamicsCompressor(), post: gain(1), trim: gain(0.25), clip: ctx.createWaveShaper(), an: ctx.createAnalyser() };
+  N.hp.type = 'highpass'; N.hp.Q.value = 0.7; N.hp.frequency.value = 18;
+  N.pres.type = 'peaking'; N.pres.frequency.value = 2800; N.pres.Q.value = 0.9; N.pres.gain.value = 0;
+  N.comp.attack.value = 0.004; N.comp.release.value = 0.2;
+  N.lim.threshold.value = -1; N.lim.knee.value = 0; N.lim.ratio.value = 20; N.lim.attack.value = 0.002; N.lim.release.value = 0.08;
+  N.clip.curve = softClipCurve(); N.clip.oversample = '4x';
+  N.an.fftSize = 2048;
+  N.pre.connect(N.hp).connect(N.pres).connect(N.comp).connect(N.drive).connect(N.lim).connect(N.post).connect(N.trim).connect(N.clip).connect(N.an);
+  N.an.connect(ctx.destination);
+  applyLevel(true);
+  return ctx;
+}
+
+function setP(param, v, now){ if (now) param.value = v; else param.setTargetAtTime(v, ctx.currentTime, 0.03); }
+
+function applyLevel(now){
+  if (!ctx) return;
+  const v = level, b = Math.min(1, Math.max(0, (v - 100) / 900)), spk = $('spk').checked;
+  setP(N.pre.gain, v / 100, now);
+  setP(N.comp.threshold, -30 * b, now);
+  setP(N.comp.ratio, 1 + 7 * b, now);
+  setP(N.comp.knee, 24 - 14 * b, now);
+  setP(N.drive.gain, v >= 1000 ? 2 : 1, now);
+  // cancel the limiter's built-in makeup gain at Normal, then lean into the soft clipper toward MAX
+  setP(N.post.gain, Math.pow(10, (v >= 1000 ? 1.2 : -0.57 + b * 1.2) / 20), now);
+  setP(N.hp.frequency, spk ? 130 : 18, now);
+  setP(N.pres.gain, spk ? 4 : 0, now);
+}
+
+function stopAll(keepMedia){
+  if (current) { try { current.disconnect(); } catch {} current = null; }
+  if (testSrc) { try { testSrc.stop(); } catch {} testSrc = null; }
+  if (tabStream) { tabStream.getTracks().forEach(t => t.stop()); tabStream = null; }
+  const m = $('media'); if (!keepMedia && !m.paused) m.pause();
+  $('tabBtn').setAttribute('aria-pressed', 'false');
+  $('testBtn').setAttribute('aria-pressed', 'false');
+}
+
+function connect(node){ current = node; node.connect(N.pre); }
+function say(msg, err){ const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!err); }
+
+/* File playback */
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  haptic.fire('tap');
+  engine(); await ctx.resume();
+  stopAll();
+  const m = $('media');
+  if (m.dataset.url) URL.revokeObjectURL(m.dataset.url);
+  m.dataset.url = URL.createObjectURL(f); m.dataset.name = f.name; m.src = m.dataset.url;
+  if (!mediaNode) mediaNode = ctx.createMediaElementSource(m);
+  connect(mediaNode);
+  $('player').classList.add('on');
+  $('player').classList.toggle('audio', !f.type.startsWith('video'));
+  say('Playing ' + f.name);
+  try { await m.play(); } catch { say('Press play on ' + f.name + ' to start.'); }
+  e.target.value = '';
+});
+$('media').addEventListener('play', () => { if (ctx) ctx.resume(); if (mediaNode && current !== mediaNode) { stopAll(true); connect(mediaNode); say('Playing ' + ($('media').dataset.name || 'your file')); } });
+
+/* Browser tab capture */
+const canTab = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const framed = (() => { try { return window.top !== window.self; } catch { return true; } })();
+if (!canTab || framed) { $('tabBtn').disabled = true; $('tabBtn').title = framed ? 'Open this page in its own browser tab to use this' : 'Needs Chrome or Edge on a computer'; }
+$('tabBtn').addEventListener('click', async () => {
+  haptic.fire('tap');
+  if (tabStream) { stopAll(); say('Stopped boosting the tab.'); return; }
+  engine(); await ctx.resume();
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser' },
+      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include', preferCurrentTab: false
+    });
+    const track = stream.getAudioTracks()[0];
+    if (!track) { stream.getTracks().forEach(t => t.stop()); say('No sound came through. Share again and tick "Also share tab audio".', true); return; }
+    stopAll();
+    tabStream = stream;
+    connect(ctx.createMediaStreamSource(stream));
+    track.addEventListener('ended', () => { if (tabStream === stream) { stopAll(); say('Tab sharing ended.'); } });
+    $('tabBtn').setAttribute('aria-pressed', 'true');
+    const muted = track.getSettings && track.getSettings().suppressLocalAudioPlayback;
+    say('Boosting "' + (track.label || 'shared tab') + '".' + (muted === false ? ' Mute the original if you hear it twice.' : ' The original is muted.'));
+  } catch (err) {
+    say(err && err.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'This browser could not share tab audio.', true);
+  }
+});
+
+/* Test sound: a quiet synthesized loop, about -18 dBFS, like soft source material */
+function makeTest(){
+  const sr = ctx.sampleRate, bpm = 104, beat = 60 / bpm, len = Math.round(beat * 8 * sr);
+  const buf = ctx.createBuffer(2, len, sr), L = buf.getChannelData(0), Rr = buf.getChannelData(1);
+  const chords = [[220, 261.6, 329.6], [174.6, 220, 261.6], [196, 246.9, 293.7], [164.8, 207.7, 246.9]];
+  const bass = [55, 43.65, 49, 41.2];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr, bt = t / beat, b = Math.floor(bt), ph = (bt - b) * beat, ci = Math.floor(b / 2) % 4;
+    const kick = Math.sin(2 * Math.PI * (45 * ph + 75 * (1 - Math.exp(-ph * 30)) / 30)) * Math.exp(-ph * 9);
+    const hph = ((bt + 0.5) % 1) * beat, hat = rnd() * Math.exp(-hph * 60) * 0.35;
+    let pad = 0; for (const f of chords[ci]) pad += Math.sin(2 * Math.PI * f * t) + 0.3 * Math.sin(4 * Math.PI * f * t);
+    const swell = 0.6 + 0.4 * Math.sin(Math.PI * ((bt % 2) / 2));
+    const bs = Math.sin(2 * Math.PI * bass[ci] * t) * (0.6 + 0.4 * Math.exp(-ph * 4));
+    const mix = kick * 0.55 + pad * 0.09 * swell + bs * 0.35;
+    L[i] = (mix + hat * 0.8) * 0.13; Rr[i] = (mix + hat * 1.2) * 0.13;
+  }
+  return buf;
+}
+$('testBtn').addEventListener('click', async () => {
+  haptic.fire('tap');
+  if (testSrc) { stopAll(); say('Test sound stopped.'); return; }
+  engine(); await ctx.resume();
+  stopAll();
+  testBuf = testBuf || makeTest();
+  testSrc = ctx.createBufferSource(); testSrc.buffer = testBuf; testSrc.loop = true;
+  connect(testSrc); testSrc.start();
+  $('testBtn').setAttribute('aria-pressed', 'true');
+  say('Playing a quiet test loop. Slide up to hear the boost.');
+});
+
+/* ---------- Fader ---------- */
+const saved = Number(store.get('level', 100));
+let level = Number.isFinite(saved) ? Math.min(Math.max(saved, 0), 400) : 100;   // never reopen louder than 400%
+const NORMAL_POS = 0.2;
+const toPos = v => v <= 100 ? v / 100 * NORMAL_POS : NORMAL_POS + (v - 100) / 900 * (1 - NORMAL_POS);
+const toVal = p => p <= NORMAL_POS ? p / NORMAL_POS * 100 : 100 + (p - NORMAL_POS) / (1 - NORMAL_POS) * 900;
+const track = $('track'), cap = $('cap'), fill = $('fill'), PAD = 12;
+
+$('ticks').innerHTML = [[0, '0'], [100, 'Normal', 'n'], [250, '250'], [500, '500'], [750, '750'], [1000, 'MAX', 'm']]
+  .map(([v, t, c]) => `<span class="${c || ''}" data-v="${v}">${t}</span>`).join('');
+for (const v of [0, 100, 250, 500, 750, 1000]) {
+  const d = document.createElement('div'); d.className = 'notch' + (v === 100 ? ' n' : ''); d.dataset.v = v; track.prepend(d);
+}
+
+function layout(){
+  const h = track.clientHeight - PAD * 2;
+  track.querySelectorAll('.notch').forEach(n => n.style.bottom = (PAD + toPos(+n.dataset.v) * h) + 'px');
+  $('ticks').querySelectorAll('span').forEach(s => s.style.bottom = (PAD + toPos(+s.dataset.v) * h) + 'px');
+  const y = toPos(level) * h;
+  cap.style.bottom = (PAD + y) + 'px';
+  fill.style.height = y + 'px';
+  fill.style.setProperty('--h', h + 'px');
+}
+const faderRO = new ResizeObserver(layout); faderRO.observe(track);
+
+const pct = v => Math.round(v);
+const dB = v => v <= 0 ? -Infinity : 20 * Math.log10(v / 100) + (v >= 1000 ? 6 : 0);
+let lastStep = Math.round(level / 25), wasMax = level >= 1000, cautionShown = false;
+
+function setLevel(v, source){
+  v = Math.max(0, Math.min(1000, v));
+  if (source === 'drag' && Math.abs(v - 100) < 14) v = 100;            // magnetic detent at Normal
+  v = v > 985 ? 1000 : Math.round(v / 5) * 5;
+  const prev = level; level = v;
+  const isMax = v >= 1000;
+  if (source) {
+    if (isMax && !wasMax) { haptic.fire('max'); const p = $('plate'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); }
+    else if (v === 100 && prev !== 100) haptic.fire('bump');
+    else if (Math.round(v / 25) !== lastStep) haptic.fire('tick');
+  }
+  lastStep = Math.round(v / 25); wasMax = isMax;
+  const d = dB(v);
+  $('big').innerHTML = isMax ? 'MAX' : `${pct(v)}<small>%</small>`;
+  $('sub').innerHTML = v === 0 ? '<b>Muted</b>' :
+    `<b>${isMax ? '1000% + drive' : v === 100 ? 'Normal' : v < 100 ? 'Quieter' : 'Boosted'}</b> · ${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB`;
+  $('plate').classList.toggle('maxed', isMax);
+  if (v >= 500) cautionShown = true;
+  $('caution').classList.toggle('on', cautionShown && v >= 400);
+  track.setAttribute('aria-valuenow', v);
+  track.setAttribute('aria-valuetext', isMax ? 'Maximum' : `${pct(v)} percent, ${d === -Infinity ? 'muted' : (d >= 0 ? 'plus ' : 'minus ') + Math.abs(d).toFixed(1) + ' decibels'}`);
+  document.querySelectorAll('#presets button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === v)));
+  layout(); applyLevel(); store.set('level', v);
+}
+
+let dragging = false;
+function fromPointer(e){
+  const r = track.getBoundingClientRect(), h = r.height - PAD * 2;
+  const p = Math.max(0, Math.min(1, (r.bottom - PAD - e.clientY) / h));
+  setLevel(toVal(p), 'drag');
+}
+track.addEventListener('pointerdown', e => {
+  dragging = true; track.setPointerCapture(e.pointerId); track.classList.add('dragging'); track.focus({ preventScroll: true });
+  haptic.fire('tap'); fromPointer(e);
+});
+track.addEventListener('pointermove', e => { if (dragging) fromPointer(e); });
+const endDrag = () => { dragging = false; track.classList.remove('dragging'); };
+track.addEventListener('pointerup', endDrag); track.addEventListener('pointercancel', endDrag);
+track.addEventListener('wheel', e => { e.preventDefault(); setLevel(level + (e.deltaY < 0 ? 10 : -10), 'key'); }, { passive: false });
+track.addEventListener('keydown', e => {
+  const step = level < 100 || (level === 100 && /Down|Left/.test(e.key)) ? 5 : 10;
+  const map = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 100, PageDown: -100 };
+  if (e.key in map) setLevel(level + map[e.key], 'key');
+  else if (e.key === 'Home') setLevel(0, 'key');
+  else if (e.key === 'End') setLevel(1000, 'key');
+  else return;
+  e.preventDefault();
+});
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { haptic.fire('tap'); setLevel(+b.dataset.v, 'preset'); } });
+
+/* ---------- Toggles ---------- */
+$('spk').checked = store.get('speaker', false);
+$('hap').checked = store.get('haptics', true);
+if (!haptic.supported) $('hapNote').textContent = 'This device has no web haptics. On Android phones and iPhones with iOS 18 or later you feel ticks as you drag.';
+$('spk').addEventListener('change', () => { haptic.fire('tap'); store.set('speaker', $('spk').checked); applyLevel(); });
+$('hap').addEventListener('change', () => { store.set('haptics', $('hap').checked); haptic.fire('bump'); });
+$('fileBtn').addEventListener('pointerdown', () => haptic.fire('tap'));
+
+/* ---------- Meters ---------- */
+const buf = new Float32Array(2048);
+let peakHold = 0, holdT = 0, clipT = 0;
+const dbPos = d => Math.max(0, Math.min(1, (d + 48) / 48));   // -48 dBFS .. 0 dBFS
+function meter(){
+  requestAnimationFrame(meter);
+  if (!ctx || !current || ctx.state !== 'running') {
+    $('outBar').firstElementChild.style.width = '0'; $('outTxt').textContent = '—';
+    $('grBar').firstElementChild.style.width = '0'; $('grTxt').textContent = '0.0 dB'; $('clip').classList.remove('on');
+    return;
+  }
+  N.an.getFloatTimeDomainData(buf);
+  let pk = 0, sq = 0;
+  for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; sq += buf[i] * buf[i]; }
+  const rms = Math.sqrt(sq / buf.length), pkDb = 20 * Math.log10(pk || 1e-6), rmsDb = 20 * Math.log10(rms || 1e-6);
+  const now = performance.now();
+  if (pk >= peakHold || now - holdT > 1200) { peakHold = pk; holdT = now; }
+  const w = dbPos(rmsDb + 3);
+  const ob = $('outBar').firstElementChild;
+  ob.style.width = (w * 100) + '%'; ob.style.setProperty('--full', (100 / Math.max(w, 0.001)) + '%');
+  $('outBar').lastElementChild.style.left = `calc(${dbPos(20 * Math.log10(peakHold || 1e-6)) * 100}% - 2px)`;
+  $('outTxt').textContent = pk < 1e-5 ? 'silent' : `${pkDb.toFixed(1)} dB peak`;
+  const gr = -(N.lim.reduction + N.comp.reduction);
+  $('grBar').firstElementChild.style.width = Math.min(100, gr / 24 * 100) + '%';
+  $('grTxt').textContent = `${gr.toFixed(1)} dB`;
+  if (pkDb > -0.6) clipT = now;
+  $('clip').classList.toggle('on', now - clipT < 250);
+}
+requestAnimationFrame(meter);
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && current) ctx.resume(); });
+setLevel(level);
+}
+</script>
+</body>
+</html>
