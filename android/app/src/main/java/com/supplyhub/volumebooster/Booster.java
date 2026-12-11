@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.audiofx.AudioEffect;
@@ -24,9 +25,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The boost itself. A LoudnessEnhancer on audio session 0 (the phone's output mix) raises every app's
- * sound and limits peaks so they stay under full scale. Where a phone refuses effects on the output mix,
- * the booster falls back to attaching to each app that announces its own audio session.
+ * The boost itself, on audio session 0 (the phone's output mix) so every app gets louder.
+ * Android 9+: the Maximizer (speaker tuning, three-band compressor, limiter). Older phones, or ones that
+ * refuse it: Android's LoudnessEnhancer, as in version 1.0. Where a phone refuses effects on the output
+ * mix altogether, the booster attaches to each app that announces its own audio session instead.
  */
 final class Booster {
     static final int MIN = 100, MAX = 1000;
@@ -34,10 +36,13 @@ final class Booster {
     @SuppressLint("StaticFieldLeak") // application context only
     private static Context app;
     private static int level = MIN;
-    private static boolean speaker;
+    private static boolean speaker = true;         // speaker tuning; the page sends the saved choice on open
     private static Boolean global;                 // null until first tried
-    private static LoudnessEnhancer mixLe;
-    private static Equalizer mixEq;
+    private static boolean dpRefused = Build.VERSION.SDK_INT < 28;
+    private static Maximizer mixMax;               // the strong engine, or else...
+    private static LoudnessEnhancer mixLe;         // ...the 1.0 engine
+    private static Equalizer mixEq;                // speaker tuning for the 1.0 engine
+    private static boolean speakerOut = true;      // false with headphones or Bluetooth
     private static final Set<Integer> openSessions = new HashSet<>();
     private static final Map<Integer, LoudnessEnhancer> sessionLe = new HashMap<>();
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -76,11 +81,30 @@ final class Booster {
         f.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
         // Exported on purpose: music apps announce their sessions with this broadcast.
         app.registerReceiver(rx, f, Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
+
+        // Plugging in headphones or Bluetooth switches to the gentler headphone strength straight away.
+        AudioManager am = app.getSystemService(AudioManager.class);
+        speakerOut = !headphones(app);
+        am.registerAudioDeviceCallback(new AudioDeviceCallback() {
+            @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { outputChanged(); }
+            @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { outputChanged(); }
+        }, main);
+    }
+
+    private static void outputChanged() {
+        synchronized (Booster.class) {
+            boolean now = !headphones(app);
+            if (now == speakerOut) return;
+            speakerOut = now;
+            if (level > MIN) { applyGain(); applySpeaker(); }
+        }
+        BoostService.refreshSoon(app);
+        MainActivity.syncLive();
     }
 
     static synchronized int level() { return level; }
 
-    /** 100% = no change, 1000% = +20 dB, MAX adds 6 dB of drive: the same curve as the web version. */
+    /** The 1.0 engine's curve: 100% = no change, 1000% = +20 dB, MAX adds 6 dB of drive, as in the web version. */
     static int gainMb(int v) {
         if (v <= MIN) return 0;
         return (int) Math.round(2000 * Math.log10(v / 100.0)) + (v >= MAX ? 600 : 0);
@@ -121,15 +145,27 @@ final class Booster {
     }
 
     private static void ensureEffects() {
-        if (global == null || (global && mixLe == null)) {
-            try {
-                mixLe = new LoudnessEnhancer(0);
-                mixLe.setEnabled(true);
-                global = true;
-            } catch (Throwable t) {
-                if (mixLe != null) mixLe.release();
-                mixLe = null;
-                global = false;
+        if (global == null || (global && mixMax == null && mixLe == null)) {
+            if (!dpRefused) {
+                try {
+                    mixMax = new Maximizer(0);
+                    global = true;
+                } catch (Throwable t) {
+                    Log.w("VolumeBooster", "Maximizer refused, using LoudnessEnhancer", t);
+                    mixMax = null;
+                    dpRefused = true;
+                }
+            }
+            if (mixMax == null) {
+                try {
+                    mixLe = new LoudnessEnhancer(0);
+                    mixLe.setEnabled(true);
+                    global = true;
+                } catch (Throwable t) {
+                    if (mixLe != null) mixLe.release();
+                    mixLe = null;
+                    global = false;
+                }
             }
         }
         if (Boolean.FALSE.equals(global)) for (int id : openSessions) attachSession(id);
@@ -148,6 +184,19 @@ final class Booster {
     }
 
     private static void applyGain() {
+        if (mixMax != null) {
+            try {
+                mixMax.apply(level, speakerOut, speaker);
+            } catch (Throwable t) {
+                // Accepted at first, refused now: drop to the 1.0 engine rather than lose the boost.
+                Log.w("VolumeBooster", "Maximizer failed, using LoudnessEnhancer", t);
+                try { mixMax.release(); } catch (Throwable ignored) {}
+                mixMax = null;
+                dpRefused = true;
+                global = null;
+                ensureEffects();
+            }
+        }
         int mb = gainMb(level);
         if (mixLe != null) {
             try { mixLe.setTargetGain(mb); mixLe.setEnabled(true); } catch (Throwable ignored) {}
@@ -157,9 +206,10 @@ final class Booster {
         }
     }
 
-    /** Small speaker mode: cut bass phone speakers can't play and lift the 1.5–5 kHz range ears hear best. */
+    /** Speaker tuning for the 1.0 engine (the Maximizer has its own): cut bass, lift 1.5–5 kHz. */
     private static void applySpeaker() {
-        boolean want = speaker && level > MIN && Boolean.TRUE.equals(global);
+        if (mixMax != null) { applyGain(); return; }
+        boolean want = speaker && speakerOut && level > MIN && Boolean.TRUE.equals(global);
         if (!want) {
             if (mixEq != null) { mixEq.release(); mixEq = null; }
             return;
@@ -181,6 +231,7 @@ final class Booster {
     }
 
     private static void releaseEffects() {
+        if (mixMax != null) { mixMax.release(); mixMax = null; }
         if (mixLe != null) { mixLe.release(); mixLe = null; }
         if (mixEq != null) { mixEq.release(); mixEq = null; }
         for (LoudnessEnhancer le : sessionLe.values()) le.release();
@@ -220,7 +271,11 @@ final class Booster {
             o.put("running", level > MIN);
             o.put("level", level);
             o.put("global", global == null ? JSONObject.NULL : global);
-            o.put("control", mixLe == null || mixLe.hasControl());
+            o.put("control", mixMax != null ? mixMax.hasControl() : mixLe == null || mixLe.hasControl());
+            o.put("engine", mixMax != null ? "max" : mixLe != null ? "le" : JSONObject.NULL);
+            o.put("speakerOut", speakerOut);
+            // What MAX means right now, for the page's readout.
+            o.put("maxDb", !dpRefused ? (speakerOut ? Maximizer.SPEAKER_MAX_DB : Maximizer.HEADPHONE_MAX_DB) : gainMb(MAX) / 100.0);
             o.put("sessions", sessionLe.size());
             o.put("vol", am.getStreamVolume(AudioManager.STREAM_MUSIC));
             o.put("volMax", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
