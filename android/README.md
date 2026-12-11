@@ -16,3 +16,9 @@ The APK lands in `app/build/outputs/apk/release/`. Set `VB_KEYSTORE` and `VB_KEY
 with your own key (alias `volumebooster`); without them the release build uses the debug key.
 
 The page is copied in at build time with the Archivo font bundled, so the app works offline.
+
+On-device check (phone over USB, or an emulator): `./gradlew connectedDebugAndroidTest`. It opens the app and
+drives the same calls the fader makes: boost to 400%, MAX (media volume to full), the notification's Stop
+button, and back to Normal. Debug builds also let Chrome's `chrome://inspect` look inside the page.
+
+If the app ever closes on its own, the next launch shows the error with a Copy button instead of closing again.

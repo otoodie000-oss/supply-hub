@@ -36,7 +36,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.0.1"
+        // On-device checks use Android's built-in runner, so they need no extra libraries.
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
+    useLibrary("android.test.runner")
+    useLibrary("android.test.base")
 
     // Release signing: set VB_KEYSTORE and VB_KEYSTORE_PASSWORD. Without them the release build uses the debug key.
     val keystore = System.getenv("VB_KEYSTORE")
